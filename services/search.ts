@@ -217,20 +217,19 @@ class PostgresSearchService implements SearchService {
       ) lp ON lp."productId" = p."id"
     `;
 
-    const countRows = await prisma.$queryRaw<{ count: bigint }[]>`
-      SELECT COUNT(*)::bigint AS count
-      FROM "Product" p
-      JOIN "Category" c ON c."id" = p."categoryId"
-      ${priceAggJoin}
-      WHERE ${whereSql}
-    `;
+    const [countRows, hasRealRatingsRow] = await Promise.all([
+      prisma.$queryRaw<{ count: bigint }[]>`
+        SELECT COUNT(*)::bigint AS count
+        FROM "Product" p
+        JOIN "Category" c ON c."id" = p."categoryId"
+        ${priceAggJoin}
+        WHERE ${whereSql}
+      `,
+      prisma.review.findFirst({ select: { id: true } }),
+    ]);
     const totalCount = Number(countRows[0]?.count ?? 0);
     const meta = computePaginationMeta(totalCount, requestedPage, requestedLimit);
     const offset = (meta.page - 1) * meta.limit;
-
-    const hasRealRatingsRow = await prisma.review.findFirst({
-      select: { id: true },
-    });
     const hasRealRatings = Boolean(hasRealRatingsRow);
 
     let orderSql: Prisma.Sql;

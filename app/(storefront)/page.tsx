@@ -57,7 +57,8 @@ export default function HomePage() {
                 alt={content.hero.image.alt}
                 fallbackTitle={content.brandName}
                 fill
-                priority
+                preload
+                fetchPriority="high"
                 sizes="(max-width: 1024px) 100vw, 50vw"
                 className="object-cover"
               />

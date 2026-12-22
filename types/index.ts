@@ -100,6 +100,30 @@ export interface Product {
   isDemoData?: boolean;
 }
 
+export interface CompareProduct {
+  id: string;
+  slug: string;
+  name: string;
+  brand: string;
+  categorySlug: string;
+  categoryName: string;
+  images: Array<{ url: string; alt: string }>;
+  rating: number;
+  reviewCount: number;
+  specifications: ProductSpecification[];
+  isDemoData: boolean;
+  offers: Array<{
+    id: string;
+    sellerId: string;
+    sellerName: string;
+    price: number;
+    originalPrice: number;
+    stock: number;
+    deliveryDaysMin: number;
+    deliveryDaysMax: number;
+  }>;
+}
+
 export interface ProductFilters {
   q?: string;
   category?: string;

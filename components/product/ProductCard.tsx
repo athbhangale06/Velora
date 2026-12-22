@@ -2,25 +2,37 @@
 
 import React from "react";
 import Link from "next/link";
-import { Heart, Plus, Check, Star } from "lucide-react";
+import { Heart, Plus, Check, Star, Scale } from "lucide-react";
 import { ProductImage } from "@/components/ui/ProductImage";
 import { formatINR, getDiscountPercent, cn } from "@/lib/format";
-import { useStore } from "@/lib/store";
+import { useCompareActions, useIsCompared, useStore } from "@/lib/store";
 import type { Product } from "@/types";
 
 interface ProductCardProps {
   product: Product;
+  priorityImage?: boolean;
 }
 
-export function ProductCard({ product }: ProductCardProps) {
-  const { addToCart, toggleWishlist, isWishlisted, isHydrated } = useStore();
+export function ProductCard({ product, priorityImage = false }: ProductCardProps) {
+  const {
+    addToCart,
+    toggleWishlist,
+    isWishlisted,
+    isHydrated,
+  } = useStore();
+  const { addToCompare, removeFromCompare } = useCompareActions();
+  const isCompared = useIsCompared(product.id);
   const [justAdded, setJustAdded] = React.useState(false);
+  const [compareFeedback, setCompareFeedback] = React.useState<string | null>(null);
 
   const bestOffer = [...product.offers].sort((a, b) => a.price - b.price)[0];
   const discount = bestOffer
     ? getDiscountPercent(bestOffer.price, bestOffer.originalPrice)
     : 0;
   const wishlisted = isHydrated && isWishlisted(product.id);
+  const compared = isHydrated && isCompared;
+  const compareEligible =
+    product.moderationStatus === "approved" && Boolean(product.categorySlug);
   const primaryImage = product.images[0];
 
   const handleWishlist = (e: React.MouseEvent) => {
@@ -53,6 +65,18 @@ export function ProductCard({ product }: ProductCardProps) {
     window.setTimeout(() => setJustAdded(false), 1400);
   };
 
+  const handleCompare = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCompareFeedback(null);
+    if (compared) {
+      removeFromCompare(product.id);
+      return;
+    }
+    const result = addToCompare(product.id, product.name, product.categorySlug);
+    if (!result.ok) setCompareFeedback(result.reason ?? "This product cannot be compared.");
+  };
+
   return (
     <article className="group relative flex flex-col bg-surface p-3 sm:p-4 transition-colors duration-150 hover:bg-ivory/60">
       {/* Image container (4:5) */}
@@ -62,6 +86,7 @@ export function ProductCard({ product }: ProductCardProps) {
           alt={primaryImage?.alt ?? product.name}
           fallbackTitle={product.name}
           fill
+          {...(priorityImage ? { preload: true, fetchPriority: "high" as const } : {})}
           sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
           className="object-cover transition-transform duration-200 group-hover:scale-[1.03]"
         />
@@ -165,6 +190,26 @@ export function ProductCard({ product }: ProductCardProps) {
             <span className="hidden sm:inline">{justAdded ? "Added" : "Add"}</span>
           </button>
         </div>
+        {compareEligible && (
+          <button
+            type="button"
+            onClick={handleCompare}
+            aria-label={compared ? `Remove ${product.name} from compare` : `Add ${product.name} to compare`}
+            aria-pressed={compared}
+            className={cn(
+              "relative z-10 mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[8px] border px-3 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald",
+              compared
+                ? "border-emerald bg-sage-soft text-emerald"
+                : "border-border-strong bg-surface text-charcoal hover:border-emerald hover:text-emerald"
+            )}
+          >
+            <Scale className="h-4 w-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
+            {compared ? "Remove from compare" : "Add to compare"}
+          </button>
+        )}
+        {compareFeedback && (
+          <p className="mt-1 text-xs text-coral-text" role="status">{compareFeedback}</p>
+        )}
       </div>
     </article>
   );

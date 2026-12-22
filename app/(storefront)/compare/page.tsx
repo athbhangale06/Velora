@@ -1,8 +1,5 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
 import { CompareClient } from "@/components/product/CompareClient";
-import { CatalogSkeleton } from "@/components/product/CatalogSkeleton";
-import { getProducts } from "@/services/catalog";
 
 export const metadata: Metadata = {
   title: "Compare Products",
@@ -11,12 +8,6 @@ export const metadata: Metadata = {
 };
 
 export default function ComparePage() {
-  return <Suspense fallback={<CatalogSkeleton />}><CompareContent /></Suspense>;
-}
-
-async function CompareContent() {
-  const allProducts = await getProducts();
-
   return (
     <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8">
       <div className="border-b border-border pb-6">
@@ -24,12 +15,12 @@ async function CompareContent() {
           Compare Products
         </h1>
         <p className="mt-1.5 text-sm text-muted">
-          Side-by-side specifications, ratings, and best-seller pricing in INR.
+          Compare products from the same category using current seller offers and specifications.
         </p>
       </div>
 
       <div className="mt-6">
-        <CompareClient allProducts={allProducts} />
+        <CompareClient />
       </div>
     </div>
   );

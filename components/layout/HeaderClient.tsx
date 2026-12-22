@@ -19,7 +19,7 @@ import {
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import { logoutAction } from "@/lib/actions/auth";
 import { cn } from "@/lib/format";
-import { useStore } from "@/lib/store";
+import { useCompareIds, useStore } from "@/lib/store";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import type { Category } from "@/types";
 
@@ -44,7 +44,8 @@ interface SuggestionItem {
 export function HeaderClient({ categories, user = null }: HeaderClientProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { cartCount, wishlist, compareIds, isHydrated } = useStore();
+  const { cartCount, wishlist, isHydrated } = useStore();
+  const compareIds = useCompareIds();
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);

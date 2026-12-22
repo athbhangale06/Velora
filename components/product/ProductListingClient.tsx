@@ -418,8 +418,8 @@ export function ProductListingClient({
             />
           ) : (
             <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-border bg-border md:grid-cols-3">
-              {filteredProducts.map((product) => (
-                <ProductCard key={product.id} product={product} />
+              {filteredProducts.map((product, index) => (
+                <ProductCard key={product.id} product={product} priorityImage={index === 0} />
               ))}
             </div>
           )}

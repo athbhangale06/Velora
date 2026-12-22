@@ -5,6 +5,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -20,6 +21,7 @@ import {
   toggleWishlistAction,
 } from "@/lib/actions/wishlist";
 import type { CartItem } from "@/types";
+import { canAddToCompare, MAX_COMPARE_ITEMS } from "@/lib/compare";
 
 const WISHLIST_KEY = "velora_wishlist_v1";
 const COMPARE_KEY = "velora_compare_v1";
@@ -28,27 +30,66 @@ const STORE_EVENT = "velora-store-change";
 interface LocalSnapshot {
   wishlist: string[];
   compareIds: string[];
+  compareCategories: Record<string, string>;
 }
 
-const EMPTY_LOCAL: LocalSnapshot = { wishlist: [], compareIds: [] };
+const EMPTY_LOCAL: LocalSnapshot = {
+  wishlist: [],
+  compareIds: [],
+  compareCategories: {},
+};
 let cachedRaw = "";
 let cachedLocal: LocalSnapshot = EMPTY_LOCAL;
+let cachedWishlistRaw = "";
+let cachedWishlist: string[] = [];
+let cachedCompareRaw = "";
+let cachedCompareIds: string[] = EMPTY_LOCAL.compareIds;
 
 function readLocal(): LocalSnapshot {
   if (typeof window === "undefined") return EMPTY_LOCAL;
   try {
     const wishlistRaw = localStorage.getItem(WISHLIST_KEY) ?? "[]";
     const compareRaw = localStorage.getItem(COMPARE_KEY) ?? "[]";
-    const combined = `${wishlistRaw}|${compareRaw}`;
+    const categoryRaw = localStorage.getItem(`${COMPARE_KEY}_categories`) ?? "{}";
+    const combined = `${wishlistRaw}|${compareRaw}|${categoryRaw}`;
     if (combined === cachedRaw) return cachedLocal;
     cachedRaw = combined;
     cachedLocal = {
       wishlist: JSON.parse(wishlistRaw) as string[],
       compareIds: JSON.parse(compareRaw) as string[],
+      compareCategories: JSON.parse(categoryRaw) as Record<string, string>,
     };
     return cachedLocal;
   } catch {
     return EMPTY_LOCAL;
+  }
+}
+
+function readWishlistLocal(): string[] {
+  if (typeof window === "undefined") return EMPTY_LOCAL.wishlist;
+  try {
+    const raw = localStorage.getItem(WISHLIST_KEY) ?? "[]";
+    if (raw === cachedWishlistRaw) return cachedWishlist;
+    cachedWishlistRaw = raw;
+    const value: unknown = JSON.parse(raw);
+    cachedWishlist = Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+    return cachedWishlist;
+  } catch {
+    return EMPTY_LOCAL.wishlist;
+  }
+}
+
+function readCompareIds(): string[] {
+  if (typeof window === "undefined") return EMPTY_LOCAL.compareIds;
+  try {
+    const raw = localStorage.getItem(COMPARE_KEY) ?? "[]";
+    if (raw === cachedCompareRaw) return cachedCompareIds;
+    cachedCompareRaw = raw;
+    const value: unknown = JSON.parse(raw);
+    cachedCompareIds = Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
+    return cachedCompareIds;
+  } catch {
+    return EMPTY_LOCAL.compareIds;
   }
 }
 
@@ -70,13 +111,22 @@ function writeLocal(key: string, value: unknown) {
   }
 }
 
+function writeCompare(ids: string[], categories: Record<string, string>): boolean {
+  try {
+    localStorage.setItem(`${COMPARE_KEY}_categories`, JSON.stringify(categories));
+    localStorage.setItem(COMPARE_KEY, JSON.stringify(ids));
+    window.dispatchEvent(new Event(STORE_EVENT));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 interface StoreContextValue {
   cart: CartItem[];
   cartNotices: string[];
   wishlist: string[];
-  compareIds: string[];
   isHydrated: boolean;
-  announcement: string;
   addToCart: (item: Omit<CartItem, "quantity"> & { quantity?: number }) => void;
   updateCartQuantity: (offerId: string, quantity: number) => void;
   removeFromCart: (offerId: string) => void;
@@ -84,25 +134,26 @@ interface StoreContextValue {
   refreshCart: () => Promise<void>;
   toggleWishlist: (productId: string, productName?: string) => void;
   isWishlisted: (productId: string) => boolean;
-  addToCompare: (
-    productId: string,
-    productName?: string
-  ) => { ok: boolean; reason?: string };
-  removeFromCompare: (productId: string) => void;
-  clearCompare: () => void;
-  isCompared: (productId: string) => boolean;
   cartCount: number;
   cartSubtotal: number;
   cartOriginalTotal: number;
 }
 
+interface CompareActions {
+  addToCompare: (productId: string, productName?: string, categorySlug?: string) => { ok: boolean; reason?: string };
+  removeFromCompare: (productId: string) => void;
+  reconcileCompare: (products: Array<{ id: string; categorySlug: string }>, unavailableIds: string[]) => void;
+  clearCompare: () => void;
+}
+
 const StoreContext = createContext<StoreContextValue | null>(null);
+const CompareActionsContext = createContext<CompareActions | null>(null);
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const local = useSyncExternalStore(
+  const localWishlist = useSyncExternalStore(
     subscribeLocal,
-    readLocal,
-    () => EMPTY_LOCAL
+    readWishlistLocal,
+    () => EMPTY_LOCAL.wishlist
   );
   const isHydrated = useSyncExternalStore(
     () => () => {},
@@ -157,8 +208,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const wishlist = serverWishlist ?? local.wishlist;
-  const compareIds = local.compareIds;
+  const wishlist = serverWishlist ?? localWishlist;
 
   const addToCart = useCallback(
     (incoming: Omit<CartItem, "quantity"> & { quantity?: number }) => {
@@ -268,19 +318,37 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 
   const addToCompare = useCallback(
-    (productId: string, productName?: string): { ok: boolean; reason?: string } => {
+    (
+      productId: string,
+      productName?: string,
+      categorySlug?: string
+    ): { ok: boolean; reason?: string } => {
       const current = readLocal().compareIds;
       if (current.includes(productId)) {
         return { ok: true };
       }
-      if (current.length >= 4) {
-        setAnnouncement("Compare list is full. Remove an item to add another.");
-        return {
-          ok: false,
-          reason: "You can compare up to 4 products at a time.",
-        };
+      const categories = readLocal().compareCategories;
+      if (!categorySlug) {
+        return { ok: false, reason: "This product cannot be compared." };
       }
-      writeLocal(COMPARE_KEY, [...current, productId]);
+      const validation = canAddToCompare(
+        current.map((id) => ({ id, categorySlug: categories[id] ?? "" })),
+        { id: productId, categorySlug }
+      );
+      if (!validation.ok) {
+        setAnnouncement(validation.reason ?? `You can compare up to ${MAX_COMPARE_ITEMS} products.`);
+        return validation;
+      }
+      const unknownCategory = current.some((id) => !categories[id]);
+      if (unknownCategory) {
+        const reason = "Open the compare page to refresh your saved products first.";
+        setAnnouncement(reason);
+        return { ok: false, reason };
+      }
+      const next = [...current, productId];
+      if (!writeCompare(next, { ...categories, [productId]: categorySlug })) {
+        return { ok: false, reason: "Your compare list could not be saved." };
+      }
       setAnnouncement(`${productName ?? "Product"} added to compare.`);
       return { ok: true };
     },
@@ -289,21 +357,54 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const removeFromCompare = useCallback((productId: string) => {
     const current = readLocal().compareIds;
-    writeLocal(
-      COMPARE_KEY,
-      current.filter((id) => id !== productId)
-    );
+    const categories = { ...readLocal().compareCategories };
+    delete categories[productId];
+    writeCompare(current.filter((id) => id !== productId), categories);
     setAnnouncement("Removed from compare.");
   }, []);
 
+  const reconcileCompare = useCallback(
+    (products: Array<{ id: string; categorySlug: string }>, unavailableIds: string[]) => {
+      const current = readLocal().compareIds;
+      const firstCategory = products[0]?.categorySlug;
+      const compatibleProducts = products.filter(
+        (product) => product.categorySlug === firstCategory
+      );
+      const validIds = new Set(compatibleProducts.map((product) => product.id));
+      const invalidIds = new Set(
+        [...unavailableIds, ...products.filter((product) => !validIds.has(product.id)).map((product) => product.id)]
+      );
+      const next = current.filter((id) => !invalidIds.has(id));
+      const categories = Object.fromEntries(
+        compatibleProducts.map((product) => [product.id, product.categorySlug])
+      );
+      const sameIds = next.length === current.length && next.every((id, index) => id === current[index]);
+      const currentCategories = readLocal().compareCategories;
+      const sameCategories = Object.keys(categories).length === Object.keys(currentCategories).length &&
+        Object.entries(categories).every(([id, category]) => currentCategories[id] === category);
+      if (sameIds && sameCategories) return;
+      if (!writeCompare(next, categories)) {
+        return;
+      }
+      if (unavailableIds.length > 0) {
+        setAnnouncement(
+          `${unavailableIds.length} unavailable ${unavailableIds.length === 1 ? "product was" : "products were"} removed from compare.`
+        );
+      } else if (products.some((product) => !validIds.has(product.id))) {
+        setAnnouncement("Products from different categories were removed from compare.");
+      }
+    },
+    []
+  );
+
   const clearCompare = useCallback(() => {
-    writeLocal(COMPARE_KEY, []);
+    writeCompare([], {});
     setAnnouncement("Compare list cleared.");
   }, []);
 
-  const isCompared = useCallback(
-    (productId: string) => compareIds.includes(productId),
-    [compareIds]
+  const compareActions = useMemo(
+    () => ({ addToCompare, removeFromCompare, reconcileCompare, clearCompare }),
+    [addToCompare, removeFromCompare, reconcileCompare, clearCompare]
   );
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -316,15 +417,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     0
   );
 
-  return (
-    <StoreContext.Provider
-      value={{
+  const storeValue = useMemo<StoreContextValue>(
+    () => ({
         cart,
         cartNotices,
         wishlist,
-        compareIds,
         isHydrated,
-        announcement,
         addToCart,
         updateCartQuantity,
         removeFromCart,
@@ -332,19 +430,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         refreshCart,
         toggleWishlist,
         isWishlisted,
-        addToCompare,
-        removeFromCompare,
-        clearCompare,
-        isCompared,
         cartCount,
         cartSubtotal,
         cartOriginalTotal,
-      }}
-    >
-      {children}
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {announcement}
-      </div>
+      }),
+    [cart, cartNotices, wishlist, isHydrated, addToCart, updateCartQuantity, removeFromCart, clearCart, refreshCart, toggleWishlist, isWishlisted, cartCount, cartSubtotal, cartOriginalTotal]
+  );
+
+  return (
+    <StoreContext.Provider value={storeValue}>
+      <CompareActionsContext.Provider value={compareActions}>
+        {children}
+        <div className="sr-only" aria-live="polite" aria-atomic="true">
+          {announcement}
+        </div>
+      </CompareActionsContext.Provider>
     </StoreContext.Provider>
   );
 }
@@ -355,4 +455,19 @@ export function useStore(): StoreContextValue {
     throw new Error("useStore must be used within StoreProvider");
   }
   return ctx;
+}
+
+export function useCompareActions(): CompareActions {
+  const ctx = useContext(CompareActionsContext);
+  if (!ctx) throw new Error("useCompareActions must be used within StoreProvider");
+  return ctx;
+}
+
+export function useCompareIds(): string[] {
+  return useSyncExternalStore(subscribeLocal, readCompareIds, () => EMPTY_LOCAL.compareIds);
+}
+
+export function useIsCompared(productId: string): boolean {
+  const getSnapshot = useCallback(() => readCompareIds().includes(productId), [productId]);
+  return useSyncExternalStore(subscribeLocal, getSnapshot, () => false);
 }

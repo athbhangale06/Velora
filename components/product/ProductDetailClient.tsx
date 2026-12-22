@@ -22,7 +22,7 @@ import {
   formatINR,
   getDiscountPercent,
 } from "@/lib/format";
-import { useStore } from "@/lib/store";
+import { useCompareActions, useIsCompared, useStore } from "@/lib/store";
 import type { Product, Review } from "@/types";
 
 interface ProductDetailClientProps {
@@ -39,10 +39,10 @@ export function ProductDetailClient({
     addToCart,
     toggleWishlist,
     isWishlisted,
-    addToCompare,
-    isCompared,
     isHydrated,
   } = useStore();
+  const { addToCompare, removeFromCompare } = useCompareActions();
+  const isCompared = useIsCompared(product.id);
 
   const sortedOffers = useMemo(
     () => [...product.offers].sort((a, b) => a.price - b.price),
@@ -62,7 +62,7 @@ export function ProductDetailClient({
     : 0;
 
   const wishlisted = isHydrated && isWishlisted(product.id);
-  const compared = isHydrated && isCompared(product.id);
+  const compared = isHydrated && isCompared;
 
   const handleGalleryKeyDown = (e: React.KeyboardEvent) => {
     if (product.images.length <= 1) return;
@@ -119,13 +119,13 @@ export function ProductDetailClient({
   };
 
   const handleCompare = () => {
-    const res = addToCompare(product.id, product.name);
-    if (!res.ok && res.reason) {
-      setCompareFeedback(res.reason);
-    } else {
-      setCompareFeedback("Added to compare list.");
+    setCompareFeedback(null);
+    if (compared) {
+      removeFromCompare(product.id);
+      return;
     }
-    window.setTimeout(() => setCompareFeedback(null), 3000);
+    const res = addToCompare(product.id, product.name, product.categorySlug);
+    if (!res.ok) setCompareFeedback(res.reason ?? "This product cannot be compared.");
   };
 
   // Rating distribution calculation
@@ -153,6 +153,8 @@ export function ProductDetailClient({
               alt={activeImage?.alt ?? product.name}
               fallbackTitle={product.name}
               fill
+              preload
+              fetchPriority="high"
               sizes="(max-width: 1024px) 100vw, 50vw"
               className="object-cover"
             />
@@ -348,6 +350,8 @@ export function ProductDetailClient({
             <button
               type="button"
               onClick={handleCompare}
+              aria-pressed={compared}
+              aria-label={compared ? `Remove ${product.name} from compare` : `Add ${product.name} to compare`}
               className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-emerald hover:underline cursor-pointer"
             >
               <Scale className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />

@@ -228,8 +228,8 @@ async function SearchContent({ searchParams }: SearchPageProps) {
           ) : (
             <>
               <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[8px] border border-border bg-border md:grid-cols-3">
-                {result.items.map((product) => (
-                  <ProductCard key={product.id} product={product} />
+                {result.items.map((product, index) => (
+                  <ProductCard key={product.id} product={product} priorityImage={index === 0} />
                 ))}
               </div>
 
