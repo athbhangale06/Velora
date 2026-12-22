@@ -1,8 +1,27 @@
+import { Suspense } from "react";
 import { CategoriesAdminClient } from "@/components/admin/CategoriesAdminClient";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { requireAdmin } from "@/lib/auth";
 import { getCategories } from "@/services/catalog";
 
-export default async function AdminCategoriesPage() {
+function AdminCategoriesFallback() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-10 w-64" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+export default function AdminCategoriesPage() {
+  return (
+    <Suspense fallback={<AdminCategoriesFallback />}>
+      <AdminCategoriesContent />
+    </Suspense>
+  );
+}
+
+async function AdminCategoriesContent() {
   await requireAdmin();
   const categories = await getCategories(true);
 

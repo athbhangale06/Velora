@@ -1,8 +1,27 @@
+import { Suspense } from "react";
 import { SellerApprovalsClient } from "@/components/admin/SellerApprovalsClient";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { requireAdmin } from "@/lib/auth";
 import { getSellers } from "@/services/marketplace";
 
-export default async function AdminSellerApprovalsPage() {
+function AdminSellerApprovalsFallback() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-10 w-60" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+export default function AdminSellerApprovalsPage() {
+  return (
+    <Suspense fallback={<AdminSellerApprovalsFallback />}>
+      <AdminSellerApprovalsContent />
+    </Suspense>
+  );
+}
+
+async function AdminSellerApprovalsContent() {
   await requireAdmin();
   const sellers = await getSellers();
 

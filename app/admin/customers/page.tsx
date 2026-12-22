@@ -1,8 +1,27 @@
+import { Suspense } from "react";
 import { Badge } from "@/components/ui/Badge";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { requireAdmin } from "@/lib/auth";
 import { getCustomers } from "@/services/marketplace";
 
-export default async function AdminCustomersPage() {
+function AdminCustomersFallback() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-10 w-48" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+export default function AdminCustomersPage() {
+  return (
+    <Suspense fallback={<AdminCustomersFallback />}>
+      <AdminCustomersContent />
+    </Suspense>
+  );
+}
+
+async function AdminCustomersContent() {
   await requireAdmin();
   const users = await getCustomers();
 

@@ -1,8 +1,27 @@
+import { Suspense } from "react";
 import { ModerationClient } from "@/components/admin/ModerationClient";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { requireAdmin } from "@/lib/auth";
 import { getAllProductsForModeration } from "@/services/marketplace";
 
-export default async function AdminModerationPage() {
+function AdminModerationFallback() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-10 w-60" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+export default function AdminModerationPage() {
+  return (
+    <Suspense fallback={<AdminModerationFallback />}>
+      <AdminModerationContent />
+    </Suspense>
+  );
+}
+
+async function AdminModerationContent() {
   await requireAdmin();
   const products = await getAllProductsForModeration();
 

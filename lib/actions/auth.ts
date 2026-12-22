@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { Role, SellerStatus } from "@prisma/client";
+import { Prisma, Role, SellerStatus } from "@prisma/client";
 import { mergeGuestCartIntoUserCart } from "@/lib/cart-server";
 import { collectZodFieldErrors } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
@@ -105,10 +105,24 @@ export async function registerCustomerAction(
     };
   }
 
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const existingProfile = await prisma.profile.findFirst({
+    where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (existingProfile) {
+    return {
+      ok: false,
+      message:
+        "An account with this email already exists. Please sign in instead.",
+      fieldErrors: { email: "This email is already registered." },
+    };
+  }
+
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
+    email: normalizedEmail,
     password: parsed.data.password,
     options: {
       emailRedirectTo: `${siteUrl}/auth/callback`,
@@ -123,17 +137,41 @@ export async function registerCustomerAction(
     };
   }
 
+  if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return {
+      ok: false,
+      message:
+        "An account with this email already exists. Please sign in instead.",
+      fieldErrors: { email: "This email is already registered." },
+    };
+  }
+
   // Server-authoritative Profile creation; role is ALWAYS CUSTOMER here
-  await prisma.profile.upsert({
-    where: { id: data.user.id },
-    update: { name: parsed.data.name, email: parsed.data.email },
-    create: {
-      id: data.user.id,
-      email: parsed.data.email,
-      name: parsed.data.name,
-      role: Role.CUSTOMER,
-    },
-  });
+  try {
+    await prisma.profile.upsert({
+      where: { id: data.user.id },
+      update: { name: parsed.data.name, email: normalizedEmail },
+      create: {
+        id: data.user.id,
+        email: normalizedEmail,
+        name: parsed.data.name,
+        role: Role.CUSTOMER,
+      },
+    });
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      return {
+        ok: false,
+        message:
+          "An account with this email already exists. Please sign in instead.",
+        fieldErrors: { email: "This email is already registered." },
+      };
+    }
+    throw err;
+  }
 
   if (data.session) {
     await mergeGuestCartIntoUserCart(data.user.id);
@@ -179,10 +217,24 @@ export async function registerSellerAction(
     };
   }
 
+  const normalizedEmail = parsed.data.email.toLowerCase();
+  const existingProfile = await prisma.profile.findFirst({
+    where: { email: { equals: normalizedEmail, mode: "insensitive" } },
+    select: { id: true },
+  });
+  if (existingProfile) {
+    return {
+      ok: false,
+      message:
+        "An account with this email already exists. Please sign in with that account or use a different email address.",
+      fieldErrors: { email: "This email is already registered." },
+    };
+  }
+
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
   const supabase = await createSupabaseServerClient();
   const { data, error } = await supabase.auth.signUp({
-    email: parsed.data.email,
+    email: normalizedEmail,
     password: parsed.data.password,
     options: {
       emailRedirectTo: `${siteUrl}/auth/callback?next=/seller`,
@@ -197,40 +249,67 @@ export async function registerSellerAction(
     };
   }
 
+  if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+    return {
+      ok: false,
+      message:
+        "An account with this email already exists. Please sign in instead.",
+      fieldErrors: { email: "This email is already registered." },
+    };
+  }
+
   const baseSlug = slugify(parsed.data.businessName) || "seller";
   const slug = `${baseSlug}-${data.user.id.slice(0, 6)}`;
 
-  await prisma.$transaction(async (tx) => {
-    await tx.profile.upsert({
-      where: { id: data.user!.id },
-      update: {
-        name: parsed.data.name,
-        email: parsed.data.email,
-        role: Role.SELLER,
-        city: parsed.data.city,
-      },
-      create: {
-        id: data.user!.id,
-        email: parsed.data.email,
-        name: parsed.data.name,
-        role: Role.SELLER,
-        city: parsed.data.city,
-      },
-    });
+  try {
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.profile.upsert({
+          where: { id: data.user!.id },
+          update: {
+            name: parsed.data.name,
+            email: normalizedEmail,
+            role: Role.SELLER,
+            city: parsed.data.city,
+          },
+          create: {
+            id: data.user!.id,
+            email: normalizedEmail,
+            name: parsed.data.name,
+            role: Role.SELLER,
+            city: parsed.data.city,
+          },
+        });
 
-    await tx.sellerProfile.create({
-      data: {
-        profileId: data.user!.id,
-        slug,
-        businessName: parsed.data.businessName,
-        city: parsed.data.city,
-        state: parsed.data.state,
-        gstin: parsed.data.gstin || null,
-        description: parsed.data.description,
-        status: SellerStatus.PENDING,
+        await tx.sellerProfile.create({
+          data: {
+            profileId: data.user!.id,
+            slug,
+            businessName: parsed.data.businessName,
+            city: parsed.data.city,
+            state: parsed.data.state,
+            gstin: parsed.data.gstin || null,
+            description: parsed.data.description,
+            status: SellerStatus.PENDING,
+          },
+        });
       },
-    });
-  });
+      { maxWait: 10_000, timeout: 20_000 }
+    );
+  } catch (err) {
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      return {
+        ok: false,
+        message:
+          "An account or seller profile with this email already exists. Please sign in instead.",
+        fieldErrors: { email: "This email is already registered." },
+      };
+    }
+    throw err;
+  }
 
   return {
     ok: true,

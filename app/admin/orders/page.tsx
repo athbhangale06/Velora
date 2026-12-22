@@ -1,8 +1,27 @@
+import { Suspense } from "react";
 import { SellerOrdersClient } from "@/components/seller/SellerOrdersClient";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
-export default async function AdminOrdersPage() {
+function AdminOrdersFallback() {
+  return (
+    <div className="space-y-6">
+      <Skeleton className="h-10 w-60" />
+      <Skeleton className="h-64 w-full" />
+    </div>
+  );
+}
+
+export default function AdminOrdersPage() {
+  return (
+    <Suspense fallback={<AdminOrdersFallback />}>
+      <AdminOrdersContent />
+    </Suspense>
+  );
+}
+
+async function AdminOrdersContent() {
   await requireAdmin();
 
   const items = await prisma.orderItem.findMany({

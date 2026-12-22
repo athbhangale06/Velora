@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import Link from "next/link";
+import { Skeleton } from "@/components/ui/Skeleton";
 import { requireAdmin } from "@/lib/auth";
 import { formatINR } from "@/lib/format";
 import { getCategories } from "@/services/catalog";
@@ -8,7 +10,34 @@ import {
   getSellers,
 } from "@/services/marketplace";
 
-export default async function AdminOverviewPage() {
+function AdminOverviewFallback() {
+  return (
+    <div className="space-y-8">
+      <Skeleton className="h-10 w-64" />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+        <Skeleton className="h-28 w-full" />
+      </div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-24 w-full" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    </div>
+  );
+}
+
+export default function AdminOverviewPage() {
+  return (
+    <Suspense fallback={<AdminOverviewFallback />}>
+      <AdminOverviewContent />
+    </Suspense>
+  );
+}
+
+async function AdminOverviewContent() {
   await requireAdmin();
   const [sellers, products, orders, categories] = await Promise.all([
     getSellers(),

@@ -7,8 +7,9 @@ import {
   ListingStatus,
   ModerationStatus,
   Prisma,
+  Role,
 } from "@prisma/client";
-import { requireApprovedSeller } from "@/lib/auth";
+import { requireApprovedSeller, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sellerProductSchema, sellerProfileSchema } from "@/lib/validation";
 
@@ -204,10 +205,18 @@ export async function updateOrderItemFulfilmentAction(
   orderItemId: string,
   nextStatus: FulfilmentStatus
 ) {
-  const seller = await requireApprovedSeller();
+  const actor = await requireUser();
+  const isAdmin = actor.role === Role.ADMIN;
+
+  const sellerScopeId = isAdmin
+    ? undefined
+    : (await requireApprovedSeller()).sellerProfile.id;
 
   const item = await prisma.orderItem.findFirst({
-    where: { id: orderItemId, sellerId: seller.sellerProfile.id },
+    where: {
+      id: orderItemId,
+      ...(sellerScopeId ? { sellerId: sellerScopeId } : {}),
+    },
   });
 
   if (!item) {
@@ -231,19 +240,38 @@ export async function updateOrderItemFulfilmentAction(
     {
       status: nextStatus,
       at: new Date().toISOString(),
-      actorId: seller.id,
+      actorId: actor.id,
     },
   ];
 
-  await prisma.orderItem.update({
-    where: { id: item.id },
-    data: {
-      fulfilmentStatus: nextStatus,
-      statusHistory: updatedHistory,
-    },
+  await prisma.$transaction(async (tx) => {
+    await tx.orderItem.update({
+      where: { id: item.id },
+      data: {
+        fulfilmentStatus: nextStatus,
+        statusHistory: updatedHistory,
+      },
+    });
+
+    if (isAdmin) {
+      await tx.auditLog.create({
+        data: {
+          actorId: actor.id,
+          action: `ORDER_ITEM_${nextStatus}`,
+          targetType: "OrderItem",
+          targetId: item.id,
+          summary: {
+            before: item.fulfilmentStatus,
+            after: nextStatus,
+            orderId: item.orderId,
+          },
+        },
+      });
+    }
   });
 
   revalidatePath("/seller/orders");
+  revalidatePath("/admin/orders");
   revalidatePath("/account");
   return { ok: true as const, status: nextStatus };
 }
