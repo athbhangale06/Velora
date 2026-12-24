@@ -6,6 +6,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { sanitizeRedirectPath } from "@/lib/redirects";
+import { getGoogleOAuthCallbackBaseUrl } from "@/lib/auth/google-oauth";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   loginAction,
@@ -47,7 +48,7 @@ const [googleError, setGoogleError] = useState("");
 
     const callbackUrl = new URL(
       "/auth/callback",
-      window.location.origin
+      getGoogleOAuthCallbackBaseUrl()
     );
 
     callbackUrl.searchParams.set(

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ThemeSwitcher } from "@/components/theme/ThemeSwitcher";
 import { logoutAction } from "@/lib/actions/auth";
+import { getGoogleOAuthCallbackBaseUrl } from "@/lib/auth/google-oauth";
 import { cn } from "@/lib/format";
 import { useCompareIds, useStore } from "@/lib/store";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -177,7 +178,10 @@ export function HeaderClient({ categories, user = null }: HeaderClientProps) {
     try {
       setGooglePending(true);
       const supabase = createSupabaseBrowserClient();
-      const callbackUrl = new URL("/auth/callback", window.location.origin);
+      const callbackUrl = new URL(
+        "/auth/callback",
+        getGoogleOAuthCallbackBaseUrl()
+      );
       callbackUrl.searchParams.set("next", pathname || "/account");
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
