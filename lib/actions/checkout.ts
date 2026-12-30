@@ -16,6 +16,7 @@ import { calculateCheckoutTotals } from "@/lib/domain/orders";
 import { collectZodFieldErrors } from "@/lib/errors";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/rate-limit";
+import { reportTracepointEvent } from "@/lib/monitoring/tracepoint";
 import { checkoutAddressSchema } from "@/lib/validation";
 
 export interface CheckoutActionResult {
@@ -222,6 +223,12 @@ export async function placeCodOrderAction(input: {
         };
       }
     }
+    await reportTracepointEvent({
+      severity: "ERROR",
+      message: "Unexpected checkout processing failure",
+      source: "checkout",
+      attributes: { operation: "place_cod_order" },
+    });
     return { ok: false, error: "Unable to place order right now. Please try again." };
   }
 }
