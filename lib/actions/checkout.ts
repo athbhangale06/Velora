@@ -223,12 +223,13 @@ export async function placeCodOrderAction(input: {
         };
       }
     }
-    await reportTracepointEvent({
+    // Fire-and-forget: monitoring latency must not delay the checkout response.
+    void reportTracepointEvent({
       severity: "ERROR",
       message: "Unexpected checkout processing failure",
       source: "checkout",
       attributes: { operation: "place_cod_order" },
-    });
+    }).catch(() => undefined);
     return { ok: false, error: "Unable to place order right now. Please try again." };
   }
 }
