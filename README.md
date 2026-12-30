@@ -34,3 +34,26 @@ You can check out [the Next.js GitHub repository](https://github.com/vercel/next
 The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
 
 Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+
+
+## TRACEPOINT monitoring
+
+VELORA can optionally report unexpected server-side checkout failures to the
+TRACEPOINT service. Monitoring is disabled unless the server-only
+`TRACEPOINT_INGEST_API_KEY` environment variable is configured.
+
+Configure these variables in the VELORA server environment (never expose the
+ingestion key through a `NEXT_PUBLIC_*` variable):
+
+- `TRACEPOINT_INGEST_API_KEY`: TRACEPOINT ingestion credential.
+- `TRACEPOINT_URL`: optional TRACEPOINT API base URL; defaults to the hosted
+  TRACEPOINT API.
+- `TRACEPOINT_ENVIRONMENT`: optional environment label; defaults to the
+  current Node environment.
+
+The reporter sends a minimal, fixed-description event and operation label. It
+does not send checkout addresses, customer identifiers, order contents, payment
+details, raw exception messages, or stack traces. It has a short request
+timeout and swallows transport failures so monitoring cannot change checkout's
+result. Do not enable production reporting until a dedicated VELORA ingestion
+credential is provisioned.
